@@ -1,200 +1,267 @@
-import io
-import random
-import requests
-from PIL import Image, ImageOps
 import streamlit as st
+import streamlit.components.v1 as components
 
 st.set_page_config(
-    page_title="Character Puzzle!",
-    page_icon="🧩",
-    layout="centered",
+    page_title="Peek-a-Boo! Find Elsa, Moana & Bluey",
+    page_icon="🙈",
+    layout="wide",
     initial_sidebar_state="collapsed",
 )
 
-# --- CLEAN, TODDLER-FRIENDLY STYLING ---
+# Remove all Streamlit padding/headers so it fills the mobile screen cleanly
 st.markdown("""
 <style>
     #MainMenu, footer, header {visibility: hidden;}
-    .stApp {
-        background: linear-gradient(180deg, #A2D2FF 0%, #E0F4FF 100%);
+    .block-container {
+        padding: 0 !important;
+        margin: 0 !important;
+        max-width: 100% !important;
     }
-    div.stButton > button {
-        width: 100%;
-        height: 68px;
-        font-size: 22px !important;
-        font-weight: 800 !important;
-        border-radius: 18px !important;
-        border: 4px solid #FFFFFF !important;
-        box-shadow: 0 5px 0 rgba(0,0,0,0.12) !important;
-    }
-    .banner {
-        background: white;
-        padding: 14px 20px;
-        border-radius: 24px;
-        text-align: center;
-        border: 4px solid #4895EF;
-        margin-bottom: 12px;
+    iframe {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+        border: none;
     }
 </style>
 """, unsafe_allow_html=True)
 
-# --- CHARACTER SOURCES (Public Disney & Bluey APIs + Safe Fallbacks) ---
-CHARACTERS = {
-    "❄️ Elsa": {
-        "api": "https://api.disneyapi.dev/character?name=Elsa",
-        "type": "disney",
-        "color": "#48CAE4",
-    },
-    "🌊 Moana": {
-        "api": "https://api.disneyapi.dev/character?name=Moana",
-        "type": "disney",
-        "color": "#F4A261",
-    },
-    "⛄ Olaf": {
-        "api": "https://api.disneyapi.dev/character?name=Olaf",
-        "type": "disney",
-        "color": "#90E0EF",
-    },
-    "🐾 Bluey": {
-        "api": "https://api.blueyapi.dev/characters/1",
-        "type": "bluey",
-        "color": "#4895EF",
-    },
-    "🧡 Bingo": {
-        "api": "https://api.blueyapi.dev/characters/2",
-        "type": "bluey",
-        "color": "#F79432",
-    },
-}
+mobile_game_html = """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<style>
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, 'Comic Sans MS', 'Arial Rounded MT Bold', sans-serif;
+    background: linear-gradient(180deg, #6EC6FF 0%, #B3E5FC 65%, #81C784 65%, #66BB6A 100%);
+  }
 
-@st.cache_data(ttl=86400)
-def fetch_character_image(char_key: str) -> Image.Image:
-    """Fetches character image from Disney API or Bluey API and crops to a clean square."""
-    info = CHARACTERS[char_key]
-    img_url = None
-    try:
-        res = requests.get(info["api"], timeout=6).json()
-        if info["type"] == "disney":
-            data = res.get("data", [])
-            if isinstance(data, list) and data:
-                # Pick first match with a valid imageUrl
-                for item in data:
-                    if item.get("imageUrl"):
-                        img_url = item["imageUrl"]
-                        break
-            elif isinstance(data, dict):
-                img_url = data.get("imageUrl")
-        else:
-            data = res.get("response", {}).get("data", {})
-            img_url = data.get("imageUrl")
+  .app-shell {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    height: 100dvh;
+    padding: 14px 16px 20px 16px;
+    max-width: 500px;
+    margin: 0 auto;
+  }
 
-        if img_url:
-            img_bytes = requests.get(img_url, timeout=6).content
-            img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
-            return ImageOps.fit(img, (500, 500), method=Image.Resampling.LANCZOS)
-    except Exception:
-        pass
+  /* Top Target Banner */
+  .top-card {
+    background: rgba(255, 255, 255, 0.95);
+    border-radius: 26px;
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    box-shadow: 0 6px 0 rgba(0,0,0,0.12);
+    border: 4px solid #FFFFFF;
+  }
+  .target-info {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .target-avatar {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 3px solid #4895EF;
+    background: #E0F4FF;
+  }
+  .prompt-title {
+    font-size: 1.45rem;
+    font-weight: 900;
+    color: #1D3557;
+    margin: 0;
+    line-height: 1.15;
+  }
+  .prompt-sub {
+    font-size: 0.95rem;
+    color: #457B9D;
+    font-weight: 700;
+    margin-top: 2px;
+  }
+  .sound-btn {
+    background: #FFD166;
+    border: none;
+    border-radius: 50%;
+    width: 50px;
+    height: 50px;
+    font-size: 1.5rem;
+    box-shadow: 0 4px 0 #E0A800;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .sound-btn:active {
+    transform: translateY(3px);
+    box-shadow: 0 1px 0 #E0A800;
+  }
 
-    # Fallback colorful card if an API is temporarily unreachable
-    fallback = Image.new("RGB", (500, 500), info["color"])
-    return fallback
+  /* 2x2 Mobile Hiding Spots Grid */
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 14px;
+    flex-grow: 1;
+    margin: 16px 0;
+  }
 
-def slice_into_4_tiles(img: Image.Image) -> list[Image.Image]:
-    """Slices a 500x500 image into 4 quadrants: [Top-Left, Top-Right, Bottom-Left, Bottom-Right]."""
-    w, h = img.size
-    hw, hh = w // 2, h // 2
-    boxes = [
-        (0, 0, hw, hh),      # 0: Top-Left
-        (hw, 0, w, hh),      # 1: Top-Right
-        (0, hh, hw, h),      # 2: Bottom-Left
-        (hw, hh, w, h),      # 3: Bottom-Right
-    ]
-    tiles = []
-    for box in boxes:
-        tile = img.crop(box)
-        # Add white puzzle border so pieces are clearly separated
-        tile = ImageOps.expand(tile, border=6, fill="white")
-        tiles.append(tile)
-    return tiles
+  .spot {
+    position: relative;
+    border-radius: 28px;
+    border: 5px solid #FFFFFF;
+    box-shadow: 0 8px 0 rgba(0,0,0,0.16);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    overflow: hidden;
+    transition: transform 0.15s ease;
+  }
+  .spot:active {
+    transform: scale(0.94);
+  }
 
-def start_new_puzzle(char_key: str):
-    st.session_state.selected_char = char_key
-    # Create a scrambled order that isn't already solved [0, 1, 2, 3]
-    order = [0, 1, 2, 3]
-    while order == [0, 1, 2, 3]:
-        random.shuffle(order)
-    st.session_state.order = order
-    st.session_state.picked_slot = None
-    st.session_state.solved_celebrated = False
+  .spot-cover {
+    font-size: 4.4rem;
+    transition: transform 0.3s ease, opacity 0.3s ease;
+    filter: drop-shadow(0 6px 6px rgba(0,0,0,0.18));
+  }
+  .spot-label {
+    color: white;
+    font-weight: 800;
+    font-size: 1.1rem;
+    margin-top: 6px;
+    text-shadow: 0 2px 4px rgba(0,0,0,0.3);
+  }
 
-# --- INITIALIZE SESSION STATE ---
-if "order" not in st.session_state:
-    start_new_puzzle("❄️ Elsa")
+  .revealed-img {
+    width: 82%;
+    height: 82%;
+    object-fit: cover;
+    border-radius: 20px;
+    border: 4px solid white;
+    animation: popUp 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .revealed-decoy {
+    font-size: 4.5rem;
+    animation: popUp 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .decoy-text {
+    font-size: 1rem;
+    font-weight: 800;
+    color: white;
+    background: rgba(0,0,0,0.28);
+    padding: 3px 10px;
+    border-radius: 12px;
+    margin-top: 4px;
+  }
 
-# --- CHARACTER PICKER BAR (TOP) ---
-st.markdown(
-    f"""
-    <div class="banner">
-        <h2 style="margin:0; color:#1D3557;">🧩 Put {st.session_state.selected_char} Back Together!</h2>
-        <p style="margin:4px 0 0 0; color:#457B9D; font-size:18px;">Tap two puzzle pieces to swap them!</p>
+  @keyframes popUp {
+    0% { transform: scale(0.2); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  @keyframes wobble {
+    0%, 100% { transform: rotate(0deg); }
+    25% { transform: rotate(-6deg); }
+    75% { transform: rotate(6deg); }
+  }
+  .wobble {
+    animation: wobble 0.35s ease;
+  }
+
+  /* Bottom Score & Character Switcher */
+  .bottom-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(255,255,255,0.9);
+    padding: 10px 16px;
+    border-radius: 22px;
+    font-weight: 800;
+    color: #1D3557;
+    font-size: 1.1rem;
+  }
+  .next-btn {
+    background: #06D6A0;
+    color: white;
+    border: none;
+    padding: 10px 18px;
+    border-radius: 16px;
+    font-size: 1.05rem;
+    font-weight: 900;
+    box-shadow: 0 4px 0 #049A73;
+    cursor: pointer;
+  }
+
+  #confetti {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 50;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="confetti"></canvas>
+
+<div class="app-shell">
+  <!-- Top Prompt -->
+  <div class="top-card" onclick="sayPrompt()">
+    <div class="target-info">
+      <img id="target-avatar" class="target-avatar" src="" alt="Character">
+      <div>
+        <div class="prompt-title" id="prompt-title">Where is Elsa?</div>
+        <div class="prompt-sub" id="prompt-sub">Tap a hiding spot!</div>
+      </div>
     </div>
-    """,
-    unsafe_allow_html=True,
-)
+    <button class="sound-btn" aria-label="Repeat Voice">🔊</button>
+  </div>
 
-picker_cols = st.columns(len(CHARACTERS))
-for idx, char_name in enumerate(CHARACTERS.keys()):
-    with picker_cols[idx]:
-        if st.button(char_name, key=f"pick_{char_name}"):
-            start_new_puzzle(char_name)
-            st.rerun()
+  <!-- 2x2 Hiding Spots -->
+  <div class="grid" id="grid"></div>
 
-st.write("")
+  <!-- Bottom Bar -->
+  <div class="bottom-bar">
+    <span id="stars">⭐ Found: 0</span>
+    <button class="next-btn" onclick="newRound()">Next Friend ➡️</button>
+  </div>
+</div>
 
-# --- LOAD & SLICE IMAGE ---
-full_img = fetch_character_image(st.session_state.selected_char)
-tiles = slice_into_4_tiles(full_img)
-is_solved = st.session_state.order == [0, 1, 2, 3]
-
-# --- DISPLAY PUZZLE ---
-if is_solved:
-    if not st.session_state.solved_celebrated:
-        st.balloons()
-        st.session_state.solved_celebrated = True
-
-    _, mid, _ = st.columns([1, 2, 1])
-    with mid:
-        st.image(full_img, use_container_width=True)
-        st.markdown(
-            f"<h2 style='text-align:center; color:#1D3557;'>🎉 Yay! You fixed {st.session_state.selected_char}!</h2>",
-            unsafe_allow_html=True,
-        )
-        if st.button("🔄 Play Again!", key="play_again"):
-            start_new_puzzle(st.session_state.selected_char)
-            st.rerun()
-else:
-    # 2x2 Grid of Puzzle Pieces
-    for row in range(2):
-        _, c1, c2, _ = st.columns([0.5, 2, 2, 0.5])
-        for col_idx, col in enumerate([c1, c2]):
-            slot = row * 2 + col_idx
-            tile_id = st.session_state.order[slot]
-            is_selected = st.session_state.picked_slot == slot
-
-            with col:
-                st.image(tiles[tile_id], use_container_width=True)
-                btn_label = "✨ Selected!" if is_selected else "👆 Tap to Move"
-                if st.button(btn_label, key=f"tile_{slot}"):
-                    if st.session_state.picked_slot is None:
-                        st.session_state.picked_slot = slot
-                    elif st.session_state.picked_slot == slot:
-                        st.session_state.picked_slot = None
-                    else:
-                        # Swap the two tiles
-                        first = st.session_state.picked_slot
-                        st.session_state.order[first], st.session_state.order[slot] = (
-                            st.session_state.order[slot],
-                            st.session_state.order[first],
-                        )
-                        st.session_state.picked_slot = None
-                    st.rerun()
+<script>
+  // Public Disney & Bluey APIs + instant SVG data-URI backups
+  const CHARACTERS = [
+    {
+      name: "Elsa",
+      api: "https://api.disneyapi.dev/character?name=Elsa",
+      type: "disney",
+      fallback: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'><rect width='200' height='200' fill='%2348CAE4'/><text x='100' y='125' font-size='100' text-anchor='middle'>👸🏼</text></svg>"
+    },
+    {
+      name: "Moana",
+      api: "https://api.disneyapi.dev/character?name=Moana",
+      type: "disney",
+      fallback: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'><rect width='200' height='200' fill='%23F4A261'/><text x='100' y='125' font-size='100' text-anchor='middle'>🌺</text></svg>"
+    },
+    {
+      name: "Bluey",
+      api: "https://api.blueyapi.dev/characters/1",
+      type: "bluey",
+      fallback: "data:image/svg+xml;utf8,<svg xmlns='
