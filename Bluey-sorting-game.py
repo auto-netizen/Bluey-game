@@ -1,161 +1,200 @@
+import io
 import random
+import requests
+from PIL import Image, ImageOps
 import streamlit as st
 
 st.set_page_config(
-    page_title="Bluey & Bingo's Colour & Shape Sort",
-    page_icon="🐾",
-    layout="wide",
+    page_title="Character Puzzle!",
+    page_icon="🧩",
+    layout="centered",
     initial_sidebar_state="collapsed",
 )
 
-# --- STYLING FOR BIG TODDLER-FRIENDLY BUTTONS ---
+# --- CLEAN, TODDLER-FRIENDLY STYLING ---
 st.markdown("""
 <style>
     #MainMenu, footer, header {visibility: hidden;}
     .stApp {
-        background: linear-gradient(180deg, #88CEFA 0%, #D8F0FF 78%, #90D56C 78%, #7BC455 100%);
+        background: linear-gradient(180deg, #A2D2FF 0%, #E0F4FF 100%);
     }
     div.stButton > button {
         width: 100%;
-        height: 110px;
-        font-size: 26px !important;
+        height: 68px;
+        font-size: 22px !important;
         font-weight: 800 !important;
-        border-radius: 24px !important;
-        border: 5px solid #FFFFFF !important;
-        box-shadow: 0 8px 0 rgba(0,0,0,0.15) !important;
-        transition: transform 0.1s ease-in-out;
+        border-radius: 18px !important;
+        border: 4px solid #FFFFFF !important;
+        box-shadow: 0 5px 0 rgba(0,0,0,0.12) !important;
     }
-    div.stButton > button:active {
-        transform: scale(0.96);
-    }
-    .prompt-banner {
-        background: rgba(255, 255, 255, 0.92);
-        padding: 18px;
-        border-radius: 30px;
+    .banner {
+        background: white;
+        padding: 14px 20px;
+        border-radius: 24px;
         text-align: center;
         border: 4px solid #4895EF;
-        margin-bottom: 10px;
+        margin-bottom: 12px;
     }
 </style>
 """, unsafe_allow_html=True)
 
-# --- GAME CONSTANTS ---
-COLORS = {
-    "RED": {"hex": "#EF476F", "emoji": "🔴"},
-    "BLUE": {"hex": "#118AB2", "emoji": "🔵"},
-    "YELLOW": {"hex": "#FFD166", "emoji": "🟡"},
-    "GREEN": {"hex": "#06D6A0", "emoji": "🟢"},
+# --- CHARACTER SOURCES (Public Disney & Bluey APIs + Safe Fallbacks) ---
+CHARACTERS = {
+    "❄️ Elsa": {
+        "api": "https://api.disneyapi.dev/character?name=Elsa",
+        "type": "disney",
+        "color": "#48CAE4",
+    },
+    "🌊 Moana": {
+        "api": "https://api.disneyapi.dev/character?name=Moana",
+        "type": "disney",
+        "color": "#F4A261",
+    },
+    "⛄ Olaf": {
+        "api": "https://api.disneyapi.dev/character?name=Olaf",
+        "type": "disney",
+        "color": "#90E0EF",
+    },
+    "🐾 Bluey": {
+        "api": "https://api.blueyapi.dev/characters/1",
+        "type": "bluey",
+        "color": "#4895EF",
+    },
+    "🧡 Bingo": {
+        "api": "https://api.blueyapi.dev/characters/2",
+        "type": "bluey",
+        "color": "#F79432",
+    },
 }
 
-SHAPES = {
-    "CIRCLE": "⚪",
-    "SQUARE": "🟧",
-    "TRIANGLE": "🔺",
-    "STAR": "⭐",
-}
+@st.cache_data(ttl=86400)
+def fetch_character_image(char_key: str) -> Image.Image:
+    """Fetches character image from Disney API or Bluey API and crops to a clean square."""
+    info = CHARACTERS[char_key]
+    img_url = None
+    try:
+        res = requests.get(info["api"], timeout=6).json()
+        if info["type"] == "disney":
+            data = res.get("data", [])
+            if isinstance(data, list) and data:
+                # Pick first match with a valid imageUrl
+                for item in data:
+                    if item.get("imageUrl"):
+                        img_url = item["imageUrl"]
+                        break
+            elif isinstance(data, dict):
+                img_url = data.get("imageUrl")
+        else:
+            data = res.get("response", {}).get("data", {})
+            img_url = data.get("imageUrl")
 
-# --- SVG SHAPE GENERATOR (Pure Python string) ---
-def make_toy_svg(shape: str, hex_color: str) -> str:
-    if shape == "CIRCLE":
-        body = f'<circle cx="110" cy="110" r="85" fill="{hex_color}" stroke="#FFFFFF" stroke-width="10"/>'
-    elif shape == "SQUARE":
-        body = f'<rect x="30" y="30" width="160" height="160" rx="28" fill="{hex_color}" stroke="#FFFFFF" stroke-width="10"/>'
-    elif shape == "TRIANGLE":
-        body = f'<polygon points="110,22 195,185 25,185" fill="{hex_color}" stroke="#FFFFFF" stroke-width="10" stroke-linejoin="round"/>'
-    else:  # STAR
-        body = (
-            f'<polygon points="110,16 138,76 204,84 155,130 168,195 110,163 52,195 65,130 16,84 82,76" '
-            f'fill="{hex_color}" stroke="#FFFFFF" stroke-width="10" stroke-linejoin="round"/>'
-        )
-    return f'<svg width="220" height="220" viewBox="0 0 220 220" xmlns="http://www.w3.org/2000/svg">{body}</svg>'
+        if img_url:
+            img_bytes = requests.get(img_url, timeout=6).content
+            img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+            return ImageOps.fit(img, (500, 500), method=Image.Resampling.LANCZOS)
+    except Exception:
+        pass
 
-# --- SESSION STATE SETUP ---
-def pick_new_toy():
-    st.session_state.toy_color = random.choice(list(COLORS.keys()))
-    st.session_state.toy_shape = random.choice(list(SHAPES.keys()))
+    # Fallback colorful card if an API is temporarily unreachable
+    fallback = Image.new("RGB", (500, 500), info["color"])
+    return fallback
 
-if "score" not in st.session_state:
-    st.session_state.score = 0
-    st.session_state.feedback = ""
-    st.session_state.celebrate = False
-    pick_new_toy()
+def slice_into_4_tiles(img: Image.Image) -> list[Image.Image]:
+    """Slices a 500x500 image into 4 quadrants: [Top-Left, Top-Right, Bottom-Left, Bottom-Right]."""
+    w, h = img.size
+    hw, hh = w // 2, h // 2
+    boxes = [
+        (0, 0, hw, hh),      # 0: Top-Left
+        (hw, 0, w, hh),      # 1: Top-Right
+        (0, hh, hw, h),      # 2: Bottom-Left
+        (hw, hh, w, h),      # 3: Bottom-Right
+    ]
+    tiles = []
+    for box in boxes:
+        tile = img.crop(box)
+        # Add white puzzle border so pieces are clearly separated
+        tile = ImageOps.expand(tile, border=6, fill="white")
+        tiles.append(tile)
+    return tiles
 
-# --- PARENT CONTROLS IN SIDEBAR ---
-with st.sidebar:
-    st.header("🐾 Parent Controls")
-    mode = st.radio("What are we practicing?", ["Colours", "Shapes"])
-    if st.button("Reset Stars"):
-        st.session_state.score = 0
-        st.session_state.feedback = ""
-        pick_new_toy()
-        st.rerun()
+def start_new_puzzle(char_key: str):
+    st.session_state.selected_char = char_key
+    # Create a scrambled order that isn't already solved [0, 1, 2, 3]
+    order = [0, 1, 2, 3]
+    while order == [0, 1, 2, 3]:
+        random.shuffle(order)
+    st.session_state.order = order
+    st.session_state.picked_slot = None
+    st.session_state.solved_celebrated = False
 
-# --- HEADER & PROMPT ---
-col_bluey, col_prompt, col_bingo = st.columns([1, 3, 1])
+# --- INITIALIZE SESSION STATE ---
+if "order" not in st.session_state:
+    start_new_puzzle("❄️ Elsa")
 
-with col_bluey:
-    st.markdown("<h1 style='text-align:center; font-size:64px;'>🐶💙</h1>", unsafe_allow_html=True)
+# --- CHARACTER PICKER BAR (TOP) ---
+st.markdown(
+    f"""
+    <div class="banner">
+        <h2 style="margin:0; color:#1D3557;">🧩 Put {st.session_state.selected_char} Back Together!</h2>
+        <p style="margin:4px 0 0 0; color:#457B9D; font-size:18px;">Tap two puzzle pieces to swap them!</p>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
-with col_prompt:
-    target_word = st.session_state.toy_color if mode == "Colours" else st.session_state.toy_shape
-    st.markdown(
-        f"""
-        <div class="prompt-banner">
-            <h1 style="margin:0; color:#264682;">Find the {target_word}!</h1>
-            <h3 style="margin:6px 0 0 0; color:#4895EF;">⭐ Stars: {st.session_state.score}</h3>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-with col_bingo:
-    st.markdown("<h1 style='text-align:center; font-size:64px;'>🐕🧡</h1>", unsafe_allow_html=True)
-
-# --- FLOATING TOY DISPLAY ---
-_, center_col, _ = st.columns([1, 1, 1])
-with center_col:
-    svg_code = make_toy_svg(
-        st.session_state.toy_shape,
-        COLORS[st.session_state.toy_color]["hex"],
-    )
-    st.image(svg_code, use_container_width=True)
-
-if st.session_state.feedback:
-    st.markdown(
-        f"<h2 style='text-align:center; color:#264682;'>{st.session_state.feedback}</h2>",
-        unsafe_allow_html=True,
-    )
-
-if st.session_state.celebrate:
-    st.balloons()
-    st.session_state.celebrate = False
+picker_cols = st.columns(len(CHARACTERS))
+for idx, char_name in enumerate(CHARACTERS.keys()):
+    with picker_cols[idx]:
+        if st.button(char_name, key=f"pick_{char_name}"):
+            start_new_puzzle(char_name)
+            st.rerun()
 
 st.write("")
 
-# --- TOY BOX BUTTONS (4 BIG COLUMNS) ---
-box_cols = st.columns(4)
+# --- LOAD & SLICE IMAGE ---
+full_img = fetch_character_image(st.session_state.selected_char)
+tiles = slice_into_4_tiles(full_img)
+is_solved = st.session_state.order == [0, 1, 2, 3]
 
-if mode == "Colours":
-    for idx, (color_name, info) in enumerate(COLORS.items()):
-        with box_cols[idx]:
-            if st.button(f"{info['emoji']} {color_name}", key=f"btn_{color_name}"):
-                if color_name == st.session_state.toy_color:
-                    st.session_state.score += 1
-                    st.session_state.feedback = random.choice(["🎉 Wackadoo! Great job!", "🌟 For real life! You got it!", "🐾 Hooray!"])
-                    st.session_state.celebrate = True
-                    pick_new_toy()
-                else:
-                    st.session_state.feedback = f"Almost! That's {color_name}. Try again!"
-                st.rerun()
+# --- DISPLAY PUZZLE ---
+if is_solved:
+    if not st.session_state.solved_celebrated:
+        st.balloons()
+        st.session_state.solved_celebrated = True
+
+    _, mid, _ = st.columns([1, 2, 1])
+    with mid:
+        st.image(full_img, use_container_width=True)
+        st.markdown(
+            f"<h2 style='text-align:center; color:#1D3557;'>🎉 Yay! You fixed {st.session_state.selected_char}!</h2>",
+            unsafe_allow_html=True,
+        )
+        if st.button("🔄 Play Again!", key="play_again"):
+            start_new_puzzle(st.session_state.selected_char)
+            st.rerun()
 else:
-    for idx, (shape_name, emoji) in enumerate(SHAPES.items()):
-        with box_cols[idx]:
-            if st.button(f"{emoji} {shape_name}", key=f"btn_{shape_name}"):
-                if shape_name == st.session_state.toy_shape:
-                    st.session_state.score += 1
-                    st.session_state.feedback = random.choice(["🎉 Wackadoo! Great job!", "🌟 For real life! You got it!", "🐾 Hooray!"])
-                    st.session_state.celebrate = True
-                    pick_new_toy()
-                else:
-                    st.session_state.feedback = f"Ooh, that's a {shape_name}! Try again!"
-                st.rerun()
+    # 2x2 Grid of Puzzle Pieces
+    for row in range(2):
+        _, c1, c2, _ = st.columns([0.5, 2, 2, 0.5])
+        for col_idx, col in enumerate([c1, c2]):
+            slot = row * 2 + col_idx
+            tile_id = st.session_state.order[slot]
+            is_selected = st.session_state.picked_slot == slot
+
+            with col:
+                st.image(tiles[tile_id], use_container_width=True)
+                btn_label = "✨ Selected!" if is_selected else "👆 Tap to Move"
+                if st.button(btn_label, key=f"tile_{slot}"):
+                    if st.session_state.picked_slot is None:
+                        st.session_state.picked_slot = slot
+                    elif st.session_state.picked_slot == slot:
+                        st.session_state.picked_slot = None
+                    else:
+                        # Swap the two tiles
+                        first = st.session_state.picked_slot
+                        st.session_state.order[first], st.session_state.order[slot] = (
+                            st.session_state.order[slot],
+                            st.session_state.order[first],
+                        )
+                        st.session_state.picked_slot = None
+                    st.rerun()
