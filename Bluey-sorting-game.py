@@ -1,7 +1,7 @@
 import io
 import random
 import streamlit as st
-from PIL import Image
+from PIL import Image, ImageDraw
 from google import genai
 from google.genai import types
 
@@ -66,8 +66,33 @@ def get_api_key() -> str | None:
         return None
 
 
+def make_fallback_shelf_image(included_items: list[dict]) -> Image.Image:
+    """Fallback supermarket shelf card when API quota is reached."""
+    img = Image.new("RGB", (600, 720), "#FFF8E7")
+    draw = ImageDraw.Draw(img)
+
+    draw.rectangle([20, 20, 580, 110], fill="#4895EF", outline="#FFFFFF", width=4)
+    draw.text((95, 52), "HEELER FAMILY SUPERMARKET", fill="#FFFFFF")
+
+    # Draw two shelves
+    for y_shelf in (320, 560):
+        draw.rectangle([40, y_shelf, 560, y_shelf + 22], fill="#D4A373")
+
+    positions = [
+        (120, 235), (300, 235), (480, 235),
+        (180, 475), (420, 475),
+    ]
+    for idx, item in enumerate(included_items[: len(positions)]):
+        x, y = positions[idx]
+        draw.rounded_rectangle([x - 65, y - 45, x + 65, y + 55], radius=16, fill="#FFFFFF", outline="#90E0EF", width=3)
+        draw.text((x - 42, y - 8), item["word"], fill="#1D3557")
+
+    draw.text((135, 635), "Bluey, Bingo, Bandit & Chilli are shopping!", fill="#264682")
+    return img
+
+
 @st.cache_data(show_spinner=False)
-def generate_supermarket_scene(api_key: str, seed: int, included_words: tuple[str, ...]) -> Image.Image | None:
+def generate_supermarket_scene(api_key: str, seed: int, included_words: tuple[str, ...]) -> tuple[bytes | None, bool]:
     client = genai.Client(api_key=api_key)
     items_text = ", ".join(included_words)
 
@@ -79,31 +104,27 @@ def generate_supermarket_scene(api_key: str, seed: int, included_words: tuple[st
         f"{items_text}. Clean shapes, warm colors, no text labels on the items."
     )
 
-    response = client.models.generate_content(
-        model="gemini-3.1-flash-lite-image",
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_modalities=["IMAGE"],
-            image_config=types.ImageConfig(aspect_ratio="3:4"),
-        ),
-    )
-
-    candidates = getattr(response, "candidates", None) or []
-    for candidate in candidates:
-        content = getattr(candidate, "content", None)
-        parts = getattr(content, "parts", None) or []
-        for part in parts:
-            inline_data = getattr(part, "inline_data", None)
-            if inline_data and getattr(inline_data, "data", None):
-                return Image.open(io.BytesIO(inline_data.data))
-    return None
-
-
-def start_new_scene():
-    st.session_state.seed = random.randint(1, 999999)
-    included = random.sample(GROCERY_POOL, 5)
-    st.session_state.included_items = included
-    pick_question_for_current_scene()
+    try:
+        response = client.models.generate_content(
+            model="gemini-3.1-flash-lite-image",
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_modalities=["IMAGE"],
+                image_config=types.ImageConfig(aspect_ratio="3:4"),
+            ),
+        )
+        for candidate in getattr(response, "candidates", None) or []:
+            content = getattr(candidate, "content", None)
+            for part in getattr(content, "parts", None) or []:
+                inline_data = getattr(part, "inline_data", None)
+                if inline_data and getattr(inline_data, "data", None):
+                    return bytes(inline_data.data), False
+        return None, False
+    except Exception as exc:
+        msg = str(exc)
+        if "RESOURCE_EXHAUSTED" in msg or "quota" in msg.lower():
+            return None, True
+        raise
 
 
 def pick_question_for_current_scene():
@@ -118,6 +139,13 @@ def pick_question_for_current_scene():
     else:
         st.session_state.is_yes = False
         st.session_state.current_item = random.choice(absent_pool)
+
+
+def start_new_scene():
+    st.session_state.seed = random.randint(1, 999999)
+    st.session_state.included_items = random.sample(GROCERY_POOL, 5)
+    st.session_state.questions_on_scene = 0
+    pick_question_for_current_scene()
 
 
 if "score" not in st.session_state:
@@ -138,15 +166,26 @@ st.markdown(
 )
 
 img = None
+quota_hit = False
+
 if not api_key:
     st.error("`GEMINI_API_KEY` was not found in Streamlit Secrets.")
 else:
     included_words_tuple = tuple(item["word"] for item in st.session_state.included_items)
     try:
-        with st.spinner("Bluey & Bingo are setting up the shop..."):
-            img = generate_supermarket_scene(api_key, st.session_state.seed, included_words_tuple)
+        with st.spinner("Loading supermarket scene..."):
+            img_bytes, quota_hit = generate_supermarket_scene(
+                api_key, st.session_state.seed, included_words_tuple
+            )
+        if img_bytes:
+            img = Image.open(io.BytesIO(img_bytes))
+        elif quota_hit:
+            img = make_fallback_shelf_image(st.session_state.included_items)
     except Exception as exc:
         st.error(f"Could not generate image: {exc}")
+
+if quota_hit:
+    st.info("Daily AI image limit reached—using backup supermarket shelves for now.")
 
 if img is not None:
     st.image(img, use_container_width=True)
@@ -177,7 +216,11 @@ with col_yes:
             st.session_state.score += 1
             st.session_state.feedback = f"🎉 Wackadoo! {item['word']} is in the shop!"
             st.balloons()
-            start_new_scene()
+            st.session_state.questions_on_scene += 1
+            if st.session_state.questions_on_scene >= 5:
+                start_new_scene()
+            else:
+                pick_question_for_current_scene()
         else:
             st.session_state.feedback = f"👀 Not this time—no {item['word']} here!"
         st.rerun()
@@ -188,7 +231,11 @@ with col_no:
             st.session_state.score += 1
             st.session_state.feedback = f"🎉 For real life! No {item['word']} in the shop!"
             st.balloons()
-            start_new_scene()
+            st.session_state.questions_on_scene += 1
+            if st.session_state.questions_on_scene >= 5:
+                start_new_scene()
+            else:
+                pick_question_for_current_scene()
         else:
             st.session_state.feedback = f"👀 Look closer—{item['word']} should be in there!"
         st.rerun()
