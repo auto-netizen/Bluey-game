@@ -16,16 +16,61 @@ st.markdown(
     """
     <style>
         #MainMenu, footer, header {visibility: hidden;}
-        .block-container { padding: 0.5rem 0.75rem 1.5rem 0.75rem !important; max-width: 500px !important; }
+        .block-container {
+            padding: 0.5rem 0.75rem 1.5rem 0.75rem !important;
+            max-width: 500px !important;
+        }
+
+        /* Keep YES/NO columns side by side even on small mobile screens */
+        [data-testid="stHorizontalBlock"] {
+            flex-direction: row !important;
+            flex-wrap: nowrap !important;
+            gap: 12px !important;
+        }
+        [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+            width: 50% !important;
+            min-width: 0 !important;
+            flex: 1 1 50% !important;
+        }
+
         div.stButton > button {
             width: 100%;
-            height: 72px;
+            height: 74px;
             font-size: 22px !important;
             font-weight: 900 !important;
             border-radius: 20px !important;
             border: 4px solid #FFFFFF !important;
-            box-shadow: 0 5px 0 rgba(0,0,0,0.14) !important;
+            box-shadow: 0 5px 0 rgba(0,0,0,0.15) !important;
+            color: #FFFFFF !important;
         }
+
+        /* Green YES button */
+        .st-key-btn_yes button {
+            background-color: #10B981 !important;
+            border-color: #FFFFFF !important;
+            box-shadow: 0 5px 0 #047857 !important;
+        }
+        .st-key-btn_yes button:hover {
+            background-color: #059669 !important;
+        }
+
+        /* Red NO button */
+        .st-key-btn_no button {
+            background-color: #EF4444 !important;
+            border-color: #FFFFFF !important;
+            box-shadow: 0 5px 0 #B91C1C !important;
+        }
+        .st-key-btn_no button:hover {
+            background-color: #DC2626 !important;
+        }
+
+        /* Neutral New Picture button */
+        .st-key-btn_new_scene button {
+            background-color: #38BDF8 !important;
+            box-shadow: 0 5px 0 #0284C7 !important;
+            margin-top: 8px;
+        }
+
         .card {
             background: #FFFFFF;
             border-radius: 22px;
@@ -74,7 +119,6 @@ def make_fallback_shelf_image(included_items: list[dict]) -> Image.Image:
     draw.rectangle([20, 20, 580, 110], fill="#4895EF", outline="#FFFFFF", width=4)
     draw.text((95, 52), "HEELER FAMILY SUPERMARKET", fill="#FFFFFF")
 
-    # Draw two shelves
     for y_shelf in (320, 560):
         draw.rectangle([40, y_shelf, 560, y_shelf + 22], fill="#D4A373")
 
